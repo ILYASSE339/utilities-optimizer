@@ -122,6 +122,67 @@ downstream: the desuperheating water adds mass.
    → The code must check the solver termination condition and raise an error if it is not optimal,
    and a test must check this behaviour.
 
-## Results and interpretation
+## Results
 
-_To be completed after running the v1a model._
+Solver: HiGHS via Pyomo (`appsi_highs`), solver status checked (`optimal` required).
+
+| Variable | p = 50 €/MWh | p = 90 €/MWh (reference) | p = 150 €/MWh | Night* |
+|---|---|---|---|---|
+| B1 (t/h) | 49.8 (marginal) | 57.1 (marginal) | 80 (saturated) | 0 |
+| B2 (t/h) | 0 | 0 | 7.1 (marginal) | 0 |
+| F_TG1 (t/h) | **0** | 50 (saturated) | 50 (saturated) | 25 |
+| F_V1 (t/h) | **59.8** | 17.1 | 17.1 | 0 |
+| F_TG2 (t/h) | 30 | 30 | 30 | 20 |
+| F_V2 (t/h) | 0 | 0 | 0 | 0 |
+| F_TG3 (t/h) | 0 | 0 | **30** (saturated) | 30 (saturated) |
+| F_vent (t/h) | 0 | 0 | 0 | **15** |
+| P_buy (MW) | 10.6 | 7.3 | 0.65 | 2.7 |
+| Z (€/h) | 1 755 | 2 065 | 2 293 | 247 |
+
+\* Night: D_hp = D_mp = D_bp = 5 t/h, F_whr = 60 t/h.
+
+The reference case (90 €/MWh) was predicted by hand before solving, variable by variable,
+by walking up the network (BP → MP → HP), assuming B1 marginal, then checking the assumption.
+
+## Interpretation
+
+**Reading the reference solution.** Each balance has one adjusting variable:
+TG2 covers the BP, V1 completes the MP once TG1 is saturated, B1 completes the HP on top of the
+waste-heat steam, and the grid completes the electricity. Four variables strictly between their
+bounds for four equality constraints, as expected for an LP basic solution.
+
+**Three price thresholds, all of the same form** (value of power produced vs value of steam used
+or saved), with B1 marginal (24.6 €/t):
+
+| Decision | Threshold | Formula |
+|---|---|---|
+| TG2 rather than V2 (MP → BP) | ≈ 36 €/MWh | $\frac{c}{e_2}\cdot\frac{\alpha_2}{1+\alpha_2}$ |
+| TG1 rather than V1 (HP → MP) | ≈ 56 €/MWh | $\frac{c}{e_1}\cdot\frac{\alpha_1}{1+\alpha_1}$ |
+| TG3 runs (HP → condenser) | ≈ 110 €/MWh | $\frac{c}{e_3}$ |
+
+- **At 50 €/MWh** the valve V1 replaces TG1 entirely: power is cheap, and the desuperheating water
+  saves 15 % of HP steam. TG2 still runs because its threshold (36 €/MWh) is much lower: MP steam
+  is only slightly superheated, so V2 saves little steam (α₂ = 0.075).
+- **At 150 €/MWh** TG3 runs at full load. Starting it saturates B1, so B2 becomes marginal and the
+  threshold rises to 32 / 0.223 ≈ 143 €/MWh, still below 150, so TG3 stays at full load. Between
+  110 and 143 €/MWh, TG3 runs only until B1 is saturated (≈ 23 t/h at 120 €/MWh): the decision
+  depends on which boiler is marginal.
+- **At night** both boilers are off and the site runs on waste heat alone. The 60 t/h of free
+  steam must go somewhere: TG3 takes 30 t/h (saturated), TG1 and TG2 pass the rest down for power,
+  and **15 t/h are vented**. This is *forced* excess: the vent is the relief path. Without it, the
+  model is infeasible (tested in `tests/test_v1.py`).
+
+**Message for the energy manager.** Below ≈ 56 €/MWh, feed the MP header through the let-down
+valve and keep TG1 off; above it, run TG1 at full load. Start the condensing turbine above
+≈ 110 €/MWh. At night with low demand, waste-heat steam is vented: a candidate for valorisation
+(extra condensing capacity, or shifting steam-intensive production to night hours).
+
+## Tests
+
+`tests/test_v1.py` (30 tests): the four balances, capacities and non-negativity on four operating
+points (reference, cheap power, expensive power, night), infeasibility without vent, vent opening
+at night, TG1/V1 switch and TG3 break-even.
+
+```bash
+uv run pytest -v
+```
