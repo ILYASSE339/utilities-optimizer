@@ -8,7 +8,7 @@ def generate_week(seed: int = 42, start: str = "2026-01-05") -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     idx = pd.date_range(start, periods=168, freq="h")
     hour = np.asarray(idx.hour)
-    weekend = np.asarray(idx.dayofweek) >= 5
+    weekend = np.asarray(idx.day_of_week) >= 5
 
     # Production intensity: day shift 06-22h, reduced at weekends
     day = ((hour >= 6) & (hour < 22)).astype(float)
@@ -25,7 +25,7 @@ def generate_week(seed: int = 42, start: str = "2026-01-05") -> pd.DataFrame:
     df["demand_el_mw"] = noisy(12, 0.03)
     # Waste heat: process-driven, nearly constant, one 8-hour reduced-rate period on Wednesday
     whr = 30 * (1 + rng.normal(0, 0.02, 168))
-    whr[(np.asarray(idx.dayofweek) == 2) & (hour >= 8) & (hour < 16)] *= 0.5
+    whr[(np.asarray(idx.day_of_week) == 2) & (hour >= 8) & (hour < 16)] *= 0.5
     df["whr_t_h"] = whr
     # Day-ahead-like price: night trough, morning and evening peaks, midday solar dip
     shape = (60

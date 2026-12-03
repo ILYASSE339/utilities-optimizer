@@ -52,6 +52,7 @@ VARIABLES = ["B1", "B2", "F_TG1", "F_V1", "F_TG2", "F_V2", "F_TG3", "F_vent", "P
 def solve(profiles: pd.DataFrame, p: dict = DEFAULT_PARAMS_V1) -> pd.DataFrame:
     """Solve the week and return one row per hour: profiles + optimal flows + hourly cost."""
     m = build_model(profiles, p)
+    m.dual = pyo.Suffix(direction=pyo.Suffix.IMPORT)  # ask the solver for shadow prices
     res = pyo.SolverFactory("appsi_highs").solve(m, load_solutions=False)
     tc = res.solver.termination_condition
     if tc != TerminationCondition.optimal:
@@ -64,4 +65,9 @@ def solve(profiles: pd.DataFrame, p: dict = DEFAULT_PARAMS_V1) -> pd.DataFrame:
         out[name] = [pyo.value(var[t]) for t in m.T]
     out["cost_eur_h"] = (p["cost_b1_eur_t"] * out["B1"] + p["cost_b2_eur_t"] * out["B2"]
                          + out["price_el_eur_mwh"] * out["P_buy"])
+    # Shadow prices: marginal value of one more unit of demand at each header / on the bus
+    out["value_hp_eur_t"] = [m.dual[m.balance_hp[t]] for t in m.T]
+    out["value_mp_eur_t"] = [m.dual[m.balance_mp[t]] for t in m.T]
+    out["value_bp_eur_t"] = [m.dual[m.balance_bp[t]] for t in m.T]
+    out["value_el_eur_mwh"] = [m.dual[m.balance_el[t]] for t in m.T]
     return out
